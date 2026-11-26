@@ -9,6 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { validate } from "@scalar/openapi-parser";
 import SQLite from "better-sqlite3";
 import { startService } from "../packages/service/http";
+import { openStore } from "../packages/service/store";
 import { apiClient, ApiError } from "../packages/client";
 import {
   entries,
@@ -209,7 +210,7 @@ test("REST, CLI subprocess and MCP SDK round-trip equivalent isolated projects",
           criteria: [current.criteria[0].id],
           checks: ["fixture check"],
           limitations: "",
-          references: [],
+          references: ["integration build log"],
         },
       },
       token,
@@ -217,6 +218,17 @@ test("REST, CLI subprocess and MCP SDK round-trip equivalent isolated projects",
     expect(
       (await invoke("review.list", { projectId, pending: true })).items,
     ).toEqual([review]);
+    const downstream = await invoke("issue.create", { projectId, title: "Downstream" });
+    await invoke("dependency.add", { issueId: downstream.id, requiresId: issueId });
+    const target = await invoke("issue.get", { issueId: downstream.id });
+    const verified = await invoke("dependency.verifyDevelopment", {
+      issueId: target.id, requiresId: issueId, reviewId: review.id,
+      expectedRevision: target.revision,
+      integrations: [{ repository: "app", commit: "a".repeat(40), passedChecks: ["unit tests passed on main"] }],
+    });
+    expect(await invoke("issue.context", { issueId: target.id })).toMatchObject({
+      issue: { blocked: false }, developmentVerifications: [{ ...verified, currentReview: true }],
+    });
     const approved = await invoke("review.decide", {
       reviewId: review.id,
       decision: "approve",
@@ -245,7 +257,7 @@ test("REST, CLI subprocess and MCP SDK round-trip equivalent isolated projects",
       prefix: prefix + "IMP",
       data: portable,
     });
-    expect(imported.remapped).toHaveLength(2);
+    expect(imported.remapped).toHaveLength(3);
     const events = await invoke("event.list", { projectId, limit: 100 });
     return {
       title: final.issue.title,
@@ -732,4 +744,135 @@ test("local MCP sessions can review each other without manually issued credentia
   } finally {
     await Promise.all([worker.close(), reviewer.close()]);
   }
+});
+
+test("opening a version 1 database preserves its existing unverified dependencies", () => {
+  const filename = join(dir, "historical-database.db");
+  const old = openStore(filename).db;
+  old.exec(`ALTER TABLE dependencies DROP COLUMN development;
+    PRAGMA user_version=1;
+    INSERT INTO projects(id,prefix,data) VALUES ('project','MIG','{}');
+    INSERT INTO issues(id,project_id,data) VALUES ('dependent','project','{}'), ('prerequisite','project','{}');
+    INSERT INTO dependencies VALUES ('dependent','prerequisite');`);
+  old.close();
+  const migrated = openStore(filename).db;
+  try {
+    expect(migrated.pragma("user_version", { simple: true })).toBe(2);
+    expect(migrated.prepare("SELECT * FROM dependencies").all()).toEqual([
+      { issue_id: "dependent", requires_id: "prerequisite", development: null },
+    ]);
+  } finally {
+    migrated.close();
+  }
+});
+
+test("development verification is scoped to one edge and submission while approval requires Done", async () => {
+  const p = await call("project.create", { name: "Parallel development", prefix: "DEV" });
+  const projectId = p.id;
+  const credentials = await call("credential.create", { projectId, kind: "agent" });
+  const agent = apiClient(service.runtime.endpoint, credentials.token);
+  const create = (title: string) => call("issue.create", { projectId, title, criteria: ["Acceptance"] });
+  const a = await create("Prerequisite");
+  const b = await create("Dependent");
+  const c = await create("Transitive dependent");
+  const other = await create("Unverified sibling");
+  const intent = async (issueId: string, requiresId: string) => {
+    await call("dependency.add", { issueId, requiresId });
+    const i = await call("issue.get", { issueId });
+    return call("issue.transition", { issueId, expectedRevision: i.revision, status: "Ready" });
+  };
+  await intent(b.id, a.id);
+  await intent(c.id, b.id);
+  await intent(other.id, a.id);
+  await call("issue.transition", { issueId: a.id, expectedRevision: a.revision, status: "Ready" });
+  const ca = await agent("issue.claim", { issueId: a.id });
+  const submit = async (issueId: string, generation: number, complete = true) => {
+    const i = await call("issue.get", { issueId });
+    return agent("review.submit", { issueId, generation, expectedRevision: i.revision, evidence: {
+      summary: "Implemented and checked", criteria: complete ? i.criteria.map(c => c.id) : [],
+      references: ["main integration record"], checks: ["unit on main"], limitations: "",
+    } });
+  };
+  const verifyArgs = async (issueId: string, requiresId: string, reviewId: string) => ({
+    issueId, requiresId, reviewId, expectedRevision: (await call("issue.get", { issueId })).revision,
+    integrations: [{ repository: "app", commit: "b".repeat(40), passedChecks: ["unit on main passed"] }],
+  });
+  const partial = await submit(a.id, ca.generation, false);
+  await expect(call("dependency.verifyDevelopment", await verifyArgs(b.id, a.id, partial.id)))
+    .rejects.toMatchObject({ failure: { code: "review_conflict" } });
+  await call("review.decide", { reviewId: partial.id, decision: "changes", reason: "Missing criterion" });
+  const ra = await submit(a.id, ca.generation);
+  const args = await verifyArgs(b.id, a.id, ra.id);
+  await expect(agent("dependency.verifyDevelopment", args)).rejects.toMatchObject({ failure: { code: "permission_denied" } });
+  await expect(call("dependency.verifyDevelopment", { ...args, integrations: [] }))
+    .rejects.toMatchObject({ failure: { code: "invalid_input" } });
+  await expect(call("dependency.verifyDevelopment", await verifyArgs(c.id, a.id, ra.id)))
+    .rejects.toMatchObject({ failure: { code: "not_found" } });
+  const receipt = await call("dependency.verifyDevelopment", args, "verified-once");
+  expect(await call("dependency.verifyDevelopment", args, "verified-once")).toEqual(receipt);
+  expect((await call("event.list", { projectId, entity: b.id })).items).toContainEqual(
+    expect.objectContaining({ operation: "dependency.verifyDevelopment", developmentVerification: receipt }));
+  expect((await agent("issue.list", { projectId, ready: true })).items.map(i => i.id)).toEqual([b.id]);
+  const testDirectCompletion = async () => {
+    const i = await call("issue.get", { issueId: b.id });
+    await expect(call("issue.complete", { issueId: b.id, expectedRevision: i.revision }))
+      .rejects.toMatchObject({ failure: { code: "invalid_transition" } });
+  };
+  await testDirectCompletion();
+  const cb = await agent("issue.claimNext", { projectId });
+  expect(cb?.issueId).toBe(b.id);
+  const rb = await submit(b.id, cb!.generation);
+  await call("dependency.verifyDevelopment", await verifyArgs(c.id, b.id, rb.id));
+  expect((await call("issue.get", { issueId: c.id })).blocked).toBe(false);
+  const cc = await agent("issue.claim", { issueId: c.id });
+  await expect(call("review.decide", { reviewId: rb.id, decision: "approve", reason: "Too early" }))
+    .rejects.toMatchObject({ failure: { code: "review_conflict" } });
+
+  const exported = await call("project.export", { projectId });
+  expect(exported.version).toBe(2);
+  const imported = await call("project.import", { name: "Imported review", prefix: "DEVIMP", data: exported });
+  const importedB = imported.remapped.find(entry => entry.from === b.id)!.to;
+  const importedA = imported.remapped.find(entry => entry.from === a.id)!.to;
+  const context = await call("issue.context", { issueId: importedB });
+  expect(context.issue.blocked).toBe(true);
+  expect(context.developmentVerifications?.[0]).toMatchObject({ issueId: importedB, requiresId: importedA, currentReview: false });
+  expect(context.developmentVerifications?.[0]?.reviewId).not.toBe(ra.id);
+  // Imported issues restart at revision zero. A fresh submission can reach the
+  // exact revision number that belonged to a different, historical review.
+  await call("issue.transition", { issueId: importedA, expectedRevision: 0, status: "Ready" });
+  const importedClaim = await call("issue.claim", { issueId: importedA });
+  let importedIssue = await call("issue.get", { issueId: importedA });
+  while (importedIssue.revision < ra.revision - 1) {
+    importedIssue = await call("issue.update", { issueId: importedA, expectedRevision: importedIssue.revision,
+      generation: importedClaim.generation, description: `Locally revised ${importedIssue.revision}` });
+  }
+  const newReview = await call("review.submit", { issueId: importedA, expectedRevision: importedIssue.revision,
+    generation: importedClaim.generation, evidence: { ...ra.evidence, criteria: importedIssue.criteria.map(c => c.id) } });
+  expect(newReview.revision).toEqual(ra.revision);
+  expect(await call("issue.context", { issueId: importedB })).toMatchObject({
+    issue: { blocked: true }, developmentVerifications: [{ currentReview: false }],
+  });
+
+  await call("review.decide", { reviewId: ra.id, decision: "changes", reason: "Recheck upstream merge" });
+  expect((await call("issue.get", { issueId: b.id })).blocked).toBe(true);
+  expect((await call("issue.get", { issueId: c.id })).blocked).toBe(true);
+  await expect(submit(c.id, cc.generation)).rejects.toMatchObject({ failure: { code: "not_claimable" } });
+  await agent("claim.release", { issueId: c.id, generation: cc.generation, reason: "Upstream changes requested" });
+  await expect(agent("issue.claim", { issueId: c.id })).rejects.toMatchObject({ failure: { code: "not_claimable" } });
+  const revised = await submit(a.id, ca.generation);
+  await expect(call("dependency.verifyDevelopment", await verifyArgs(b.id, a.id, ra.id)))
+    .rejects.toMatchObject({ failure: { code: "review_conflict" } });
+  const verified = await call("dependency.verifyDevelopment", await verifyArgs(b.id, a.id, revised.id));
+  expect(verified.reviewId).toBe(revised.id);
+  expect((await call("issue.get", { issueId: other.id })).blocked).toBe(true);
+  await call("review.decide", { reviewId: revised.id, decision: "approve", reason: "Accepted independently" });
+  // Reopening requires another submission. Neither historical receipt can qualify this revision.
+  const done = await call("issue.get", { issueId: a.id });
+  const reopened = await call("issue.transition", { issueId: a.id, expectedRevision: done.revision, status: "Ready" });
+  expect((await call("issue.get", { issueId: b.id })).blocked).toBe(true);
+  const reClaim = await agent("issue.claim", { issueId: reopened.id });
+  const last = await submit(a.id, reClaim.generation);
+  await call("dependency.verifyDevelopment", await verifyArgs(b.id, a.id, last.id));
+  await call("issue.archive", { issueId: a.id, expectedRevision: last.revision, archived: true });
+  expect((await call("issue.get", { issueId: b.id })).blocked).toBe(true);
 });

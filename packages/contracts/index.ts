@@ -119,6 +119,14 @@ const review = object(
   },
   strict,
 );
+const integrations = T.Array(object({
+  repository: T.String({ minLength: 1, maxLength: 500 }),
+  commit: T.String({ pattern: "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" }),
+  passedChecks: T.Array(T.String({ minLength: 1, maxLength: 1000 }), { minItems: 1, maxItems: 20 }),
+}, strict), { minItems: 1, maxItems: 20 });
+const developmentVerification = object({
+  issueId: id, requiresId: id, reviewId: id, reviewRevision: num, actor: id, verifiedAt: str(), integrations,
+}, strict);
 const event = object(
   {
     sequence: num,
@@ -129,6 +137,7 @@ const event = object(
     createdAt: str(),
     reason: opt(str(4000)),
     fields: opt(array(str(), 40)),
+    developmentVerification: opt(developmentVerification),
   },
   strict,
 );
@@ -146,7 +155,8 @@ const credential = object(
 );
 const portable = object(
   {
-    version: T.Literal(1),
+    version: T.Union([T.Literal(1), T.Literal(2)]),
+    developmentVerifications: opt(array(developmentVerification, 10000)),
     name: str(),
     issues: array(issue, 1000),
     dependencies: array(dependency, 10000),
@@ -298,6 +308,13 @@ export const operations = {
     dependency,
     "owner",
   ),
+  "dependency.verifyDevelopment": op(
+    "POST",
+    issuePath + "/dependencies/:requiresId/development",
+    { ...issueId, requiresId: id, reviewId: id, ...revision, integrations },
+    developmentVerification,
+    "owner",
+  ),
   "dependency.remove": op(
     "DELETE",
     issuePath + "/dependencies/:requiresId",
@@ -381,6 +398,9 @@ export const operations = {
         claim: nullable(claim),
         latestReview: nullable(review),
         dependencies: array(issue, 100),
+        developmentVerifications: opt(array(object({
+          ...developmentVerification.properties, currentReview: T.Boolean(),
+        }, strict), 100)),
       },
       strict,
     ),

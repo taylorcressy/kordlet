@@ -30,7 +30,7 @@ type DetailProps = {
   disabled: boolean;
 };
 export function Detail({
-  context: { issue: i, claim, latestReview: r, dependencies },
+  context: { issue: i, claim, latestReview: r, dependencies, developmentVerifications = [] },
   issues,
   events,
   comments,
@@ -50,6 +50,7 @@ export function Detail({
   }, [i.id]);
   const pending =
     i.status === "In review" && r?.revision === i.revision && !r.decision;
+  const waitingForApproval = dependencies.some(d => d.status !== "Done" || d.archived);
   const canEdit = !i.archived && !["Done", "Canceled"].includes(i.status);
   const canLink = canEdit && i.status !== "In review";
   const opts = issues.filter(
@@ -144,7 +145,7 @@ export function Detail({
         )}
         {!i.archived &&
           !claim &&
-          !i.blocked &&
+          !i.blocked && !waitingForApproval &&
           ["Backlog", "Ready", "In progress"].includes(i.status) && (
             <button
               disabled={disabled}
@@ -236,6 +237,9 @@ export function Detail({
           <div className="dependency" key={d.id}>
             <button onClick={() => select(d.id)}>
               <span>{d.key}</span> {d.title}{" "}
+              {d.status === "In review" && !d.blocked && !d.archived &&
+                developmentVerifications.some(v => v.requiresId === d.id && v.currentReview) &&
+                <small>Verified for development · awaiting approval</small>}
               {d.status === "Done" && !d.archived && <Check size={14} />}
             </button>
             {canLink && (
@@ -334,7 +338,8 @@ export function Detail({
                 </button>
                 <button
                   className="primary"
-                  disabled={disabled || !reason.trim()}
+                  title={waitingForApproval ? "Complete the prerequisites before approving this issue" : undefined}
+                  disabled={disabled || !reason.trim() || waitingForApproval}
                   onClick={action(() =>
                     call("review.decide", {
                       reviewId: r.id,

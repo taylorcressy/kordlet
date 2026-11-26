@@ -33,6 +33,7 @@ function requireThat(
   if (!test) throw new DomainError(code, message, status);
 }
 type Claim = Output<"issue.claim">;
+type DevelopmentVerification = Output<"dependency.verifyDevelopment">;
 type Review = Output<"review.submit">;
 type Comment = Output<"comment.add">;
 type Credential = Output<"credential.list">["items"][number];
@@ -80,7 +81,7 @@ export function openStore(filename: string) {
   try {
     const version = db.pragma("user_version", { simple: true });
     requireThat(
-      version === 0 || version === 1,
+      version === 0 || version === 1 || version === 2,
       "schema_incompatible",
       "This database was created by an unsupported Kordlet version.",
     );
@@ -111,6 +112,11 @@ export function openStore(filename: string) {
  PRAGMA user_version=1;
  `),
       ).immediate();
+    if (version === 0 || version === 1)
+      db.transaction(() => db.exec(`
+        ALTER TABLE dependencies ADD COLUMN development TEXT;
+        PRAGMA user_version=2;
+      `)).immediate();
   } catch (error) {
     db.close();
     throw error;
@@ -143,16 +149,32 @@ export function openStore(filename: string) {
     value.blocked = isBlocked(value);
     return value;
   }
-  const blockedSql = `(coalesce(length(json_extract(i.data,'$.blocker')),0)>0 OR EXISTS(SELECT 1 FROM dependencies d JOIN issues p ON p.id=d.requires_id WHERE d.issue_id=i.id AND (p.status!='Done' OR p.archived)))`;
+  // Follow only unfinished prerequisite chains. Each traversed unfinished edge
+  // must independently attest to its prerequisite's current pending submission.
+  const verifiedReview = `p.status='In review' AND d.development IS NOT NULL AND EXISTS (
+    SELECT 1 FROM reviews r WHERE r.id=json_extract(d.development,'$.reviewId')
+      AND r.issue_id=p.id AND json_extract(r.data,'$.decision') IS NULL
+      AND json_extract(r.data,'$.revision')=json_extract(p.data,'$.revision')
+      AND r.rowid=(SELECT max(newest.rowid) FROM reviews newest WHERE newest.issue_id=p.id)
+  )`;
+  const unfinishedDevelopment = (root: string) => `EXISTS(
+    WITH RECURSIVE chain(id) AS (
+      SELECT ${root}
+      UNION SELECT d.requires_id FROM chain c
+        JOIN dependencies d ON d.issue_id=c.id JOIN issues p ON p.id=d.requires_id
+        WHERE d.development IS NOT NULL AND p.status='In review'
+    )
+    SELECT 1 FROM chain c JOIN dependencies d ON d.issue_id=c.id
+    JOIN issues p ON p.id=d.requires_id WHERE p.archived OR
+      (p.status!='Done' AND NOT (${verifiedReview}))
+  )`;
+  const blockedSql = `(coalesce(length(json_extract(i.data,'$.blocker')),0)>0 OR ${unfinishedDevelopment("i.id")})`;
   const isBlocked = (value: Issue) =>
-    Boolean(
-      value.blocker ||
-      get(
-        "SELECT 1 FROM dependencies d JOIN issues p ON p.id=d.requires_id WHERE d.issue_id=? AND (p.status!=? OR p.archived) LIMIT 1",
-        value.id,
-        "Done",
-      ),
-    );
+    Boolean(value.blocker || get(`SELECT 1 WHERE ${unfinishedDevelopment("?")}`, value.id));
+  const blockedForCompletion = (value: Issue) => Boolean(value.blocker || get(
+    "SELECT 1 FROM dependencies d JOIN issues p ON p.id=d.requires_id WHERE d.issue_id=? AND (p.status!='Done' OR p.archived) LIMIT 1",
+    value.id,
+  ));
   const active = (id: string) =>
     read<Claim | null>(
       "SELECT coalesce(data,'null') AS data FROM claims WHERE issue_id=?",
@@ -170,7 +192,7 @@ export function openStore(filename: string) {
     operation: string,
     entity: string,
     projectId: string | null,
-    metadata: { fields?: string[]; reason?: string },
+    metadata: { fields?: string[]; reason?: string; developmentVerification?: DevelopmentVerification },
   ) =>
     run(
       "INSERT INTO events(project_id,data) VALUES (?,?)",
@@ -292,7 +314,7 @@ export function openStore(filename: string) {
       "limit_exceeded",
       "An issue can have at most 100 prerequisites.",
     );
-    run("INSERT INTO dependencies VALUES (?,?)", i.id, requires.id);
+    run("INSERT INTO dependencies(issue_id,requires_id) VALUES (?,?)", i.id, requires.id);
   }
   function fence(
     id: string,
@@ -354,6 +376,8 @@ export function openStore(filename: string) {
     if (actor.kind === "agent" || (active(i.id) && actor.kind !== "owner"))
       fence(i.id, actor, generation);
   }
+  const verificationFields = (items: DevelopmentVerification[]) =>
+    items.length ? { developmentVerifications: items } : {};
   const handlers: {
     [K in Operation]: (input: Input<K>, actor: Actor) => Output<K>;
   } = {
@@ -529,7 +553,7 @@ export function openStore(filename: string) {
       const i = issue(x.issueId, a);
       revision(x.expectedRevision, i.revision);
       requireThat(
-        !active(i.id) && !i.blocked,
+        !active(i.id) && !blockedForCompletion(i),
         "invalid_transition",
         "Resolve blockers and submit claimed work for review.",
       );
@@ -552,6 +576,29 @@ export function openStore(filename: string) {
       link(i, issue(x.requiresId, a));
       bump(i);
       return x;
+    },
+    "dependency.verifyDevelopment": (x, a) => {
+      const i = issue(x.issueId, a);
+      const prerequisite = issue(x.requiresId, a);
+      revision(x.expectedRevision, i.revision);
+      requireThat(!project(i.projectId, a).archived && !i.archived &&
+        !["Done", "Canceled"].includes(i.status) && i.projectId === prerequisite.projectId,
+        "invalid_transition", "Development verification requires an open dependent in the same project.");
+      const r = latest(prerequisite.id);
+      requireThat(prerequisite.status === "In review" && !prerequisite.archived &&
+        !prerequisite.blocked && r && r.id === x.reviewId && r.revision === prerequisite.revision &&
+        !r.decision && prerequisite.criteria.length > 0 && prerequisite.criteria.every(c => c.reported) &&
+        r.evidence.checks.some(check => check.trim()) && r.evidence.references.some(ref => ref.trim()),
+        "review_conflict", "Verify a current submission with all criteria reported, checks and references.");
+      requireThat(x.integrations.every(item => item.repository.trim() && item.passedChecks.every(check => check.trim())),
+        "invalid_evidence", "Identify each integrated repository, commit and passing checks on the integration branch.", 400);
+      const verification = {
+        issueId: i.id, requiresId: prerequisite.id, reviewId: r.id, reviewRevision: r.revision, actor: a.id,
+        verifiedAt: now(), integrations: x.integrations,
+      };
+      requireThat(run("UPDATE dependencies SET development=? WHERE issue_id=? AND requires_id=?",
+        encode(verification), i.id, prerequisite.id).changes, "not_found", "Dependency not found.", 404);
+      return verification;
     },
     "dependency.remove": (x, a) => {
       const i = issue(x.issueId, a);
@@ -707,7 +754,7 @@ export function openStore(filename: string) {
       );
       if (x.decision === "approve")
         requireThat(
-          !i.blocked && i.criteria.every((c) => c.reported),
+          !blockedForCompletion(i) && i.criteria.every((c) => c.reported),
           "review_conflict",
           "Resolve blockers and report all criteria before approval.",
         );
@@ -736,10 +783,15 @@ export function openStore(filename: string) {
     },
     "issue.context": (x, a) => {
       const i = issue(x.issueId, a);
+      const receipts = all<{ data: string; current: number }>(
+        `SELECT d.development AS data, (${verifiedReview}) AS current FROM dependencies d
+          JOIN issues p ON p.id=d.requires_id WHERE d.issue_id=? AND d.development IS NOT NULL ORDER BY d.requires_id`, i.id,
+      ).map(({ data, current }) => ({ ...JSON.parse(data) as DevelopmentVerification, currentReview: Boolean(current) }));
       return {
         issue: i,
         claim: active(i.id),
         latestReview: latest(i.id),
+        ...(receipts.length ? { developmentVerifications: receipts } : {}),
         dependencies: all<{ requires_id: string }>(
           "SELECT requires_id FROM dependencies WHERE issue_id=? ORDER BY requires_id",
           i.id,
@@ -813,8 +865,11 @@ export function openStore(filename: string) {
         "SELECT r.data FROM reviews r JOIN issues i ON i.id=r.issue_id WHERE i.project_id=? ORDER BY r.rowid LIMIT 10001",
         p.id,
       );
+      const verifications = records<DevelopmentVerification>(
+        "SELECT d.development AS data FROM dependencies d JOIN issues i ON i.id=d.issue_id WHERE i.project_id=? AND d.development IS NOT NULL ORDER BY d.rowid LIMIT 10001", p.id);
       const bundle = {
-        version: 1 as const,
+        version: verifications.length ? 2 as const : 1 as const,
+        ...verificationFields(verifications),
         name: p.name,
         issues,
         dependencies,
@@ -948,6 +1003,16 @@ export function openStore(filename: string) {
             reviewer: r.reviewer ? historical("actor", r.reviewer) : null,
           }),
         );
+      }
+      for (const v of x.data.developmentVerifications ?? []) {
+        const i = resolve(v.issueId);
+        const required = resolve(v.requiresId);
+        const reviewId = historical("review", v.reviewId);
+        const r = read<Review>("SELECT data FROM reviews WHERE id=? AND issue_id=?", reviewId, required.id);
+        requireThat(x.data.version === 2 && r && r.revision === v.reviewRevision, "invalid_import", "Development verification refers to an unknown submission.", 400);
+        const verification = { ...v, issueId: i.id, requiresId: required.id, reviewId, actor: historical("actor", v.actor) };
+        requireThat(run("UPDATE dependencies SET development=? WHERE issue_id=? AND requires_id=? AND development IS NULL",
+          encode(verification), i.id, required.id).changes, "invalid_import", "Development verification needs a unique matching edge.", 400);
       }
       run("UPDATE projects SET counter=? WHERE id=?", remapped.length, p.id);
       return { project: p, remapped };
@@ -1087,7 +1152,8 @@ export function openStore(filename: string) {
               eventProject ??
               "workspace",
             eventProject,
-            { fields, reason },
+            { fields, reason, ...(operation === "dependency.verifyDevelopment"
+              ? { developmentVerification: output as DevelopmentVerification } : {}) },
           );
         if (key)
           run(

@@ -60,3 +60,25 @@ Agents should resolve the project explicitly, read context, claim Ready work, re
 ### Delete a project
 
 Select the project, then open **Settings → Edit project → Delete project** and type its exact name. This permanently removes the project and its Kordlet records, including project credentials. The linked repository and its files remain on disk. Use Archive if you want to keep the project's history.
+
+### Start dependent development while the prerequisite awaits review
+
+By default each prerequisite must reach Done. When a prerequisite has been merged into the integration branch and tested there, the owner can verify that result for a specific dependency. Fetch the dependent's current revision and the prerequisite's current pending review ID with `issue.context`. Check the actual integrated commits and passing results. The submission must report every acceptance criterion and contain checks and references.
+
+Call `kordlet api call dependency.verifyDevelopment --input @verification.json --json` with a record like this, replacing the example values with verified evidence.
+
+```json
+{
+  "issueId": "dependent-issue-id",
+  "expectedRevision": 3,
+  "requiresId": "prerequisite-issue-id",
+  "reviewId": "current-submission-id",
+  "integrations": [{
+    "repository": "service",
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "passedChecks": ["Service integration tests passed on local main at this commit"]
+  }]
+}
+```
+
+The owner attests to the listed repository revisions and tests. Kordlet stores the receipt and actor in the audit history. It evaluates the receipt when listing, claiming or submitting the dependent. Each unfinished prerequisite needs its own current verification. A request for changes, a new submission, reopening or archiving the prerequisite invalidates its old receipt. An invalid verification anywhere in an unfinished chain blocks further claims and submissions. Existing claims stay with their implementers. Final approval and direct completion still require the direct prerequisites to be Done.

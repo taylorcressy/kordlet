@@ -20,7 +20,7 @@ export async function maintain(action: "backup" | "restore", file: string) {
     try {
       if (
         db.pragma("quick_check", { simple: true }) !== "ok" ||
-        db.pragma("user_version", { simple: true }) !== 1
+        ![1, 2].includes(Number(db.pragma("user_version", { simple: true })))
       )
         throw Error("Backup database is damaged or its schema is unsupported.");
       await db.backup(temp);

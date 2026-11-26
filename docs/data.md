@@ -22,3 +22,7 @@ Maintenance takes the same ownership lock as startup. Backup uses SQLite's backu
 Portable JSON via `project.export` contains one project, with up to 1,000 issues, 10,000 each for dependency/comment/review records, and less than 3.5 MB of encoded JSON. `project.import` always creates a new project using a new unique prefix. Remapping is deterministic within that imported project. Claims, repository bindings, and credentials are omitted. In-progress or in-review issues move to Backlog. Historical authors and evidence remain historical, and user-authored text can contain paths or secrets.
 
 Schema version 1 is the initial persistent format. Startup refuses a newer schema before making database changes. Keep a backup before replacing the application with a newer version.
+
+Schema version 2 adds a nullable verification record to individual dependency edges. The upgrade runs in a SQLite transaction at service startup. Existing edges continue to require Done. The new maintenance CLI accepts schema 1 and 2 backups. To roll back to a version-1 binary, stop the service and restore the pre-upgrade backup first.
+
+Portable exports with development verifications use format 2. Other projects retain format 1. Import remaps verification issue, submission and actor identities. Imported pending submissions are historical because their issues restart in Backlog. They require a new review and verification before dependent development can start.

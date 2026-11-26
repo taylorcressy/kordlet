@@ -16,6 +16,7 @@ Generated from the canonical registry.
 | `issue.complete` | `POST /api/v1/issues/:issueId/completion` | `kordlet issue complete` | `issue_complete` | reviewer |
 | `issue.archive` | `POST /api/v1/issues/:issueId/archive` | `kordlet issue archive` | `issue_archive` | owner |
 | `dependency.add` | `POST /api/v1/issues/:issueId/dependencies` | `kordlet dependency add` | `dependency_add` | owner |
+| `dependency.verifyDevelopment` | `POST /api/v1/issues/:issueId/dependencies/:requiresId/development` | `kordlet dependency verify-development` | `dependency_verify_development` | owner |
 | `dependency.remove` | `DELETE /api/v1/issues/:issueId/dependencies/:requiresId` | `kordlet dependency remove` | `dependency_remove` | owner |
 | `issue.claim` | `POST /api/v1/issues/:issueId/claims` | `kordlet issue claim` | `issue_claim` | any |
 | `issue.claimNext` | `POST /api/v1/projects/:projectId/claims/next` | `kordlet issue claim-next` | `issue_claim_next` | any |
