@@ -1,6 +1,6 @@
 {
   "contract": "1",
-  "hash": "474032a8451ce2ad23e17ac4ae9d5e2915083961c2251d1bbf69206d0903a2fe",
+  "hash": "ef88d947cc7db51ce216a0eff5bdf08516193703aa85147f140615790d7a34cb",
   "operations": [
     {
       "id": "project.create",
@@ -77,7 +77,7 @@
           }
         }
       },
-      "role": "project-creator",
+      "role": "any",
       "error": {
         "additionalProperties": false,
         "type": "object",
@@ -430,7 +430,7 @@
           }
         }
       },
-      "role": "owner",
+      "role": "any",
       "error": {
         "additionalProperties": false,
         "type": "object",
@@ -1793,7 +1793,7 @@
           }
         }
       },
-      "role": "owner",
+      "role": "any",
       "error": {
         "additionalProperties": false,
         "type": "object",
@@ -2257,7 +2257,7 @@
           }
         }
       },
-      "role": "owner",
+      "role": "any",
       "error": {
         "additionalProperties": false,
         "type": "object",
@@ -2337,7 +2337,7 @@
           }
         }
       },
-      "role": "owner",
+      "role": "any",
       "error": {
         "additionalProperties": false,
         "type": "object",
@@ -2524,7 +2524,7 @@
           }
         }
       },
-      "role": "owner",
+      "role": "any",
       "error": {
         "additionalProperties": false,
         "type": "object",
@@ -2604,7 +2604,7 @@
           }
         }
       },
-      "role": "owner",
+      "role": "any",
       "error": {
         "additionalProperties": false,
         "type": "object",
@@ -3255,7 +3255,7 @@
           }
         }
       },
-      "role": "owner",
+      "role": "any",
       "error": {
         "additionalProperties": false,
         "type": "object",
@@ -5276,7 +5276,7 @@
           }
         }
       },
-      "role": "owner",
+      "role": "any",
       "error": {
         "additionalProperties": false,
         "type": "object",
@@ -5398,7 +5398,7 @@
           }
         }
       },
-      "role": "owner",
+      "role": "any",
       "error": {
         "additionalProperties": false,
         "type": "object",
@@ -5490,7 +5490,7 @@
           }
         }
       },
-      "role": "owner",
+      "role": "any",
       "error": {
         "additionalProperties": false,
         "type": "object",
@@ -6055,7 +6055,7 @@
           }
         }
       },
-      "role": "owner",
+      "role": "any",
       "error": {
         "additionalProperties": false,
         "type": "object",
@@ -6712,7 +6712,7 @@
           }
         }
       },
-      "role": "owner",
+      "role": "any",
       "error": {
         "additionalProperties": false,
         "type": "object",

@@ -608,12 +608,13 @@ test("bootstrap preserves unmanaged MCP configuration and supports scoped reques
         arguments: { projectId: p.id },
       });
       expect(result.structuredContent).toMatchObject({ result: { id: p.id } });
-      const denied = await connected.callTool({
+      // ADR 0003: every poster is trusted, so a project-scoped agent may create projects.
+      const allowed = await connected.callTool({
         name: "project_create",
-        arguments: { name: "Disallowed", prefix: "NEW" },
+        arguments: { name: "Allowed", prefix: "NEW" },
       });
-      expect(denied.structuredContent).toMatchObject({
-        error: { code: "permission_denied" },
+      expect(allowed.structuredContent).toMatchObject({
+        result: { name: "Allowed", prefix: "NEW" },
       });
     } finally {
       await connected.close();
@@ -682,11 +683,12 @@ test("workspace MCP discovers and creates projects without an owner or project p
     const { result: project } = created.structuredContent as { result: Output<"project.create"> };
     const listed = await client.callTool({ name: "project_list", arguments: {} });
     expect(listed.structuredContent).toMatchObject({ result: { items: expect.arrayContaining([project]) } });
-    const denied = await client.callTool({
+    // ADR 0003: credential management is open to every poster.
+    const issued = await client.callTool({
       name: "credential_create",
       arguments: { projectId: project.id, kind: "reviewer" },
     });
-    expect(denied.structuredContent).toMatchObject({ error: { code: "permission_denied" } });
+    expect(issued.isError).toBe(false);
     const issue = await call("issue.create", { projectId: project.id, title: "Owner approval only" });
     const completion = await client.callTool({
       name: "issue_complete",
@@ -716,8 +718,9 @@ test("local MCP sessions can review each other without manually issued credentia
     const claimed = await worker.callTool({ name: "issue_claim", arguments: { issueId: ready.id } });
     expect(claimed.isError).toBe(false);
     const { result: claim } = claimed.structuredContent as { result: Output<"issue.claim"> };
+    // ADR 0003: any poster may comment without holding the claim.
     const progress = await reviewer.callTool({ name: "comment_add", arguments: { issueId: ready.id, body: "Progress" } });
-    expect(progress.isError).toBe(true);
+    expect(progress.isError).toBe(false);
     const feedback = await reviewer.callTool({ name: "comment_add", arguments: { issueId: ready.id, kind: "review_feedback", body: "Check the cutoff." } });
     expect(feedback.isError).toBe(false);
     const { result: comment } = feedback.structuredContent as { result: Output<"comment.add"> };
@@ -766,6 +769,32 @@ test("opening a version 1 database preserves its existing unverified dependencie
   }
 });
 
+test("every poster may plan and edit work, but only the owner or a reviewer approves (ADR 0003)", async () => {
+  const p = await call("project.create", { name: "Open posting", prefix: "OPEN" });
+  const credentials = await call("credential.create", { projectId: p.id, kind: "agent" });
+  const agent = apiClient(service.runtime.endpoint, credentials.token);
+  const first = await agent("issue.create", { projectId: p.id, title: "First", criteria: ["Done"] });
+  const second = await agent("issue.create", { projectId: p.id, title: "Second" });
+  await agent("dependency.add", { issueId: second.id, requiresId: first.id });
+  const ready = await agent("issue.transition", { issueId: first.id, expectedRevision: (await agent("issue.get", { issueId: first.id })).revision, status: "Ready" });
+  const claim = await call("issue.claim", { issueId: ready.id });
+  const claimed = await agent("issue.get", { issueId: ready.id });
+  const edited = await agent("issue.update", { issueId: ready.id, expectedRevision: claimed.revision, title: "First, edited" });
+  expect(edited.title).toBe("First, edited");
+  await expect(agent("issue.update", { issueId: ready.id, expectedRevision: ready.revision, title: "Stale" }))
+    .rejects.toMatchObject({ failure: { code: "revision_conflict" } });
+  await agent("comment.add", { issueId: ready.id, body: "Progress from a non-claimant" });
+  await expect(agent("issue.update", { issueId: ready.id, expectedRevision: edited.revision, title: "x", generation: claim.generation + 1 }))
+    .rejects.toMatchObject({ failure: { code: "stale_claim" } });
+  const review = await call("review.submit", { issueId: ready.id, generation: claim.generation, expectedRevision: edited.revision, evidence: {
+    summary: "Done", criteria: edited.criteria.map(c => c.id), references: [], checks: [], limitations: "",
+  } });
+  await expect(agent("review.decide", { reviewId: review.id, decision: "approve", reason: "self-approval" }))
+    .rejects.toMatchObject({ failure: { code: "permission_denied" } });
+  await expect(agent("issue.complete", { issueId: ready.id, expectedRevision: (await call("issue.get", { issueId: ready.id })).revision }))
+    .rejects.toMatchObject({ failure: { code: "permission_denied" } });
+});
+
 test("development verification is scoped to one edge and submission while approval requires Done", async () => {
   const p = await call("project.create", { name: "Parallel development", prefix: "DEV" });
   const projectId = p.id;
@@ -803,7 +832,9 @@ test("development verification is scoped to one edge and submission while approv
   await call("review.decide", { reviewId: partial.id, decision: "changes", reason: "Missing criterion" });
   const ra = await submit(a.id, ca.generation);
   const args = await verifyArgs(b.id, a.id, ra.id);
-  await expect(agent("dependency.verifyDevelopment", args)).rejects.toMatchObject({ failure: { code: "permission_denied" } });
+  // ADR 0003: agents pass the role gate; the handler's own validation still applies.
+  await expect(agent("dependency.verifyDevelopment", { ...args, integrations: [] }))
+    .rejects.toMatchObject({ failure: { code: "invalid_input" } });
   await expect(call("dependency.verifyDevelopment", { ...args, integrations: [] }))
     .rejects.toMatchObject({ failure: { code: "invalid_input" } });
   await expect(call("dependency.verifyDevelopment", await verifyArgs(c.id, a.id, ra.id)))

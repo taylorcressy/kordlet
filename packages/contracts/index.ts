@@ -184,7 +184,7 @@ function op<I extends Record<string, TSchema>, O extends TSchema>(
   path: string,
   input: I,
   output: O,
-  role: "any" | "owner" | "agent" | "reviewer" | "project-creator" | "review-decider" = "any",
+  role: "any" | "reviewer" | "review-decider" = "any",
 ) {
   return {
     method,
@@ -206,7 +206,7 @@ export const projectDiscoveryInstructions =
   "List existing projects using project_list and match the repository path to the current checkout, or read its .kordlet-project.json if present. Use project_get to verify a selected project. If no project matches and the user wants to start tracking this repository, use project_create with its path, name, and a unique issue key prefix. If the match is ambiguous, ask which project to use. Use the returned project ID for subsequent calls.";
 
 export const reviewInstructions =
-  "When asked to review, fetch issue_context and keep the implementer's claim in place. Post findings with comment_add using kind review_feedback, even before a submission exists. Progress comments still require the active claim and generation. If a pending submission from another session exists, use review_decide with changes when asked to request changes. Leave approval to the owner or an explicitly authorized reviewer. If no submission exists, leave findings as a comment and ask the implementer to submit.";
+  "When asked to review, fetch issue_context and keep the implementer's claim in place. Post findings with comment_add using kind review_feedback, even before a submission exists. If a pending submission from another session exists, use review_decide with changes when asked to request changes. Leave approval to the owner or an explicitly authorized reviewer. If no submission exists, leave findings as a comment and ask the implementer to submit.";
 
 
 export const operations = {
@@ -219,7 +219,6 @@ export const operations = {
       repository: opt(str(4096)),
     },
     project,
-    "project-creator",
   ),
   "project.list": op("GET", "/projects", pagination, page(project)),
   "project.get": op("GET", projectPath, projectId, project),
@@ -234,7 +233,6 @@ export const operations = {
       archived: opt(T.Boolean()),
     },
     project,
-    "owner",
   ),
   "issue.create": op(
     "POST",
@@ -285,7 +283,6 @@ export const operations = {
       reason: opt(str()),
     },
     issue,
-    "owner",
   ),
   "issue.complete": op(
     "POST",
@@ -299,28 +296,24 @@ export const operations = {
     issuePath + "/archive",
     { ...issueId, ...revision, archived: T.Boolean() },
     issue,
-    "owner",
   ),
   "dependency.add": op(
     "POST",
     issuePath + "/dependencies",
     { ...issueId, requiresId: id },
     dependency,
-    "owner",
   ),
   "dependency.verifyDevelopment": op(
     "POST",
     issuePath + "/dependencies/:requiresId/development",
     { ...issueId, requiresId: id, reviewId: id, ...revision, integrations },
     developmentVerification,
-    "owner",
   ),
   "dependency.remove": op(
     "DELETE",
     issuePath + "/dependencies/:requiresId",
     { ...issueId, requiresId: id },
     dependency,
-    "owner",
   ),
   "issue.claim": op("POST", issuePath + "/claims", issueId, claim),
   "issue.claimNext": op(
@@ -346,7 +339,6 @@ export const operations = {
     issuePath + "/claim/reassignment",
     { ...issueId, ...fence, actorId: id, reason: fields.title },
     claim,
-    "owner",
   ),
   "comment.add": op(
     "POST",
@@ -416,28 +408,24 @@ export const operations = {
     projectPath + "/credentials",
     { ...projectId, kind: choices("agent", "reviewer") },
     object({ credential, token: str() }, strict),
-    "owner",
   ),
   "credential.list": op(
     "GET",
     projectPath + "/credentials",
     { ...projectId, ...pagination },
     page(credential),
-    "owner",
   ),
   "credential.revoke": op(
     "DELETE",
     projectPath + "/credentials/:credentialId",
     { ...projectId, credentialId: id },
     credential,
-    "owner",
   ),
   "project.export": op(
     "GET",
     projectPath + "/export",
     projectId,
     portable,
-    "owner",
   ),
   "project.import": op(
     "POST",
@@ -454,7 +442,6 @@ export const operations = {
       },
       strict,
     ),
-    "owner",
   ),
   "workspace.instructions": op(
     "GET",

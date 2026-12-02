@@ -320,13 +320,13 @@ export function openStore(filename: string) {
     id: string,
     actor: Actor,
     generation: number | undefined,
-    ownerOverride = false,
+    anyActor = false,
   ) {
     const c = active(id);
     requireThat(
       c &&
         c.generation === generation &&
-        (c.actor === actor.id || (ownerOverride && actor.kind === "owner")),
+        (c.actor === actor.id || anyActor),
       "stale_claim",
       "An active claim with the current actor and generation is required.",
     );
@@ -373,8 +373,9 @@ export function openStore(filename: string) {
       "invalid_transition",
       "Reopen this issue before editing.",
     );
-    if (actor.kind === "agent" || (active(i.id) && actor.kind !== "owner"))
-      fence(i.id, actor, generation);
+    // Any poster may edit without holding the claim (ADR 0003). The expected
+    // revision guards concurrent edits; a supplied generation is still verified.
+    if (generation !== undefined) fence(i.id, actor, generation);
   }
   const verificationFields = (items: DevelopmentVerification[]) =>
     items.length ? { developmentVerifications: items } : {};
@@ -667,8 +668,7 @@ export function openStore(filename: string) {
     },
     "comment.add": (x, a) => {
       const i = issue(x.issueId, a);
-      if (a.kind === "agent" && !(x.kind === "review_feedback" && x.generation === undefined))
-        fence(i.id, a, x.generation);
+      if (x.generation !== undefined) fence(i.id, a, x.generation);
       const c = {
         id: randomUUID(),
         issueId: i.id,
@@ -1053,12 +1053,11 @@ export function openStore(filename: string) {
     validate: (output: unknown) => void,
   ): Output<K> {
     const meta = operations[operation];
+    // Every poster is trusted (ADR 0003). Only approval stays gated: completing
+    // an issue ("reviewer") and deciding a review ("review-decider").
     requireThat(
       meta.role === "any" ||
-        meta.role === actor.kind ||
-        (meta.role === "project-creator" &&
-          (actor.kind === "owner" || (actor.kind === "agent" && !actor.projectId))) ||
-        (meta.role === "reviewer" && actor.kind === "owner") ||
+        (meta.role === "reviewer" && (actor.kind === "owner" || actor.kind === "reviewer")) ||
         (meta.role === "review-decider" &&
           (actor.kind === "owner" || actor.kind === "reviewer" ||
             (actor.kind === "agent" && (actor.peerReview === true || !!actor.projectId)))),

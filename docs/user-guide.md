@@ -27,7 +27,7 @@ MCP uses the TypeScript SDK over stdio. The [operation inventory](api-reference.
 
 Use the same workspace MCP registration for both agents. Each MCP process assigns its own identity automatically. The review agent can post findings with `comment_add` and `kind: "review_feedback"` before a submission exists. Once the implementer submits, the second agent can request changes. Approval stays with the owner or an explicitly authorized reviewer.
 
-The identity lasts for the MCP process. If it exits while holding a claim, ask the owner to release the claim before reclaiming the work. A caller that needs a stable identity can keep a private UUID in `KORDLET_AGENT_SESSION` and use it with `--profile workspace-agent`. Use a distinct value per agent.
+The identity lasts for the MCP process. If it exits while holding a claim, any poster with the claim generation from `issue.context` can release it before reclaiming the work. A caller that needs a stable identity can keep a private UUID in `KORDLET_AGENT_SESSION` and use it with `--profile workspace-agent`. Use a distinct value per agent.
 
 ### Register once for all projects
 

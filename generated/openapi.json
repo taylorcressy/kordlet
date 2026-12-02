@@ -21,7 +21,7 @@
     "/api/v1/projects": {
       "post": {
         "operationId": "project.create",
-        "summary": "project.create (project-creator)",
+        "summary": "project.create (any)",
         "security": [
           {
             "bearerAuth": []
@@ -441,7 +441,7 @@
       },
       "patch": {
         "operationId": "project.update",
-        "summary": "project.update (owner)",
+        "summary": "project.update (any)",
         "security": [
           {
             "bearerAuth": []
@@ -1896,7 +1896,7 @@
     "/api/v1/issues/{issueId}/transitions": {
       "post": {
         "operationId": "issue.transition",
-        "summary": "issue.transition (owner)",
+        "summary": "issue.transition (any)",
         "security": [
           {
             "bearerAuth": []
@@ -2455,7 +2455,7 @@
     "/api/v1/issues/{issueId}/archive": {
       "post": {
         "operationId": "issue.archive",
-        "summary": "issue.archive (owner)",
+        "summary": "issue.archive (any)",
         "security": [
           {
             "bearerAuth": []
@@ -2732,7 +2732,7 @@
     "/api/v1/issues/{issueId}/dependencies": {
       "post": {
         "operationId": "dependency.add",
-        "summary": "dependency.add (owner)",
+        "summary": "dependency.add (any)",
         "security": [
           {
             "bearerAuth": []
@@ -2855,7 +2855,7 @@
     "/api/v1/issues/{issueId}/dependencies/{requiresId}/development": {
       "post": {
         "operationId": "dependency.verifyDevelopment",
-        "summary": "dependency.verifyDevelopment (owner)",
+        "summary": "dependency.verifyDevelopment (any)",
         "security": [
           {
             "bearerAuth": []
@@ -3089,7 +3089,7 @@
     "/api/v1/issues/{issueId}/dependencies/{requiresId}": {
       "delete": {
         "operationId": "dependency.remove",
-        "summary": "dependency.remove (owner)",
+        "summary": "dependency.remove (any)",
         "security": [
           {
             "bearerAuth": []
@@ -3916,7 +3916,7 @@
     "/api/v1/issues/{issueId}/claim/reassignment": {
       "post": {
         "operationId": "claim.reassign",
-        "summary": "claim.reassign (owner)",
+        "summary": "claim.reassign (any)",
         "security": [
           {
             "bearerAuth": []
@@ -6239,7 +6239,7 @@
     "/api/v1/projects/{projectId}/credentials": {
       "post": {
         "operationId": "credential.create",
-        "summary": "credential.create (owner)",
+        "summary": "credential.create (any)",
         "security": [
           {
             "bearerAuth": []
@@ -6380,7 +6380,7 @@
       },
       "get": {
         "operationId": "credential.list",
-        "summary": "credential.list (owner)",
+        "summary": "credential.list (any)",
         "security": [
           {
             "bearerAuth": []
@@ -6532,7 +6532,7 @@
     "/api/v1/projects/{projectId}/credentials/{credentialId}": {
       "delete": {
         "operationId": "credential.revoke",
-        "summary": "credential.revoke (owner)",
+        "summary": "credential.revoke (any)",
         "security": [
           {
             "bearerAuth": []
@@ -6668,7 +6668,7 @@
     "/api/v1/projects/{projectId}/export": {
       "get": {
         "operationId": "project.export",
-        "summary": "project.export (owner)",
+        "summary": "project.export (any)",
         "security": [
           {
             "bearerAuth": []
@@ -7253,7 +7253,7 @@
     "/api/v1/imports": {
       "post": {
         "operationId": "project.import",
-        "summary": "project.import (owner)",
+        "summary": "project.import (any)",
         "security": [
           {
             "bearerAuth": []
