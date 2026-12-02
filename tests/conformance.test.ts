@@ -769,7 +769,7 @@ test("opening a version 1 database preserves its existing unverified dependencie
   }
 });
 
-test("every poster may plan and edit work, but only the owner or a reviewer approves (ADR 0003)", async () => {
+test("every poster may plan and edit work, but agents cannot approve without an owner acknowledgement (ADR 0003)", async () => {
   const p = await call("project.create", { name: "Open posting", prefix: "OPEN" });
   const credentials = await call("credential.create", { projectId: p.id, kind: "agent" });
   const agent = apiClient(service.runtime.endpoint, credentials.token);
@@ -793,6 +793,37 @@ test("every poster may plan and edit work, but only the owner or a reviewer appr
     .rejects.toMatchObject({ failure: { code: "permission_denied" } });
   await expect(agent("issue.complete", { issueId: ready.id, expectedRevision: (await call("issue.get", { issueId: ready.id })).revision }))
     .rejects.toMatchObject({ failure: { code: "permission_denied" } });
+});
+
+test("an agent approves only with a recorded owner acknowledgement (ADR 0004)", async () => {
+  const p = await call("project.create", { name: "Owner acknowledgement", prefix: "ACK" });
+  const credentials = await call("credential.create", { projectId: p.id, kind: "agent" });
+  const agent = apiClient(service.runtime.endpoint, credentials.token);
+  const created = await call("issue.create", { projectId: p.id, title: "Ship it", criteria: ["Done"] });
+  const ready = await call("issue.transition", { issueId: created.id, expectedRevision: created.revision, status: "Ready" });
+  const claim = await call("issue.claim", { issueId: ready.id });
+  const claimed = await call("issue.get", { issueId: ready.id });
+  const review = await call("review.submit", { issueId: ready.id, generation: claim.generation, expectedRevision: claimed.revision, evidence: {
+    summary: "Done", criteria: claimed.criteria.map(c => c.id), references: [], checks: [], limitations: "",
+  } });
+  await expect(agent("review.decide", { reviewId: review.id, decision: "approve", reason: "No instruction" }))
+    .rejects.toMatchObject({ failure: { code: "permission_denied" } });
+  await expect(agent("review.decide", { reviewId: review.id, decision: "approve", reason: "Blank", ownerAcknowledgement: "   " }))
+    .rejects.toMatchObject({ failure: { code: "permission_denied" } });
+  const approved = await agent("review.decide", {
+    reviewId: review.id, decision: "approve", reason: "Owner approved", ownerAcknowledgement: "Owner: \"Approve the in-review tickets.\"",
+  });
+  expect(approved).toMatchObject({ decision: "approve", ownerAcknowledgement: "Owner: \"Approve the in-review tickets.\"" });
+  expect((await call("issue.get", { issueId: ready.id })).status).toBe("Done");
+  const events = await call("event.list", { projectId: p.id, limit: 100 });
+  expect(events.items.find(e => e.operation === "review.decide")).toMatchObject({ ownerAcknowledgement: "Owner: \"Approve the in-review tickets.\"" });
+
+  const other = await call("issue.create", { projectId: p.id, title: "Complete directly" });
+  const otherReady = await call("issue.transition", { issueId: other.id, expectedRevision: other.revision, status: "Ready" });
+  await expect(agent("issue.complete", { issueId: otherReady.id, expectedRevision: otherReady.revision }))
+    .rejects.toMatchObject({ failure: { code: "permission_denied" } });
+  const completed = await agent("issue.complete", { issueId: otherReady.id, expectedRevision: otherReady.revision, ownerAcknowledgement: "Owner: \"Close it.\"" });
+  expect(completed.status).toBe("Done");
 });
 
 test("development verification is scoped to one edge and submission while approval requires Done", async () => {

@@ -116,6 +116,7 @@ const review = object(
     decision: nullable(choices("approve", "changes")),
     reason: nullable(text),
     reviewer: nullable(id),
+    ownerAcknowledgement: opt(str(1000)),
   },
   strict,
 );
@@ -137,6 +138,7 @@ const event = object(
     createdAt: str(),
     reason: opt(str(4000)),
     fields: opt(array(str(), 40)),
+    ownerAcknowledgement: opt(str(1000)),
     developmentVerification: opt(developmentVerification),
   },
   strict,
@@ -206,7 +208,7 @@ export const projectDiscoveryInstructions =
   "List existing projects using project_list and match the repository path to the current checkout, or read its .kordlet-project.json if present. Use project_get to verify a selected project. If no project matches and the user wants to start tracking this repository, use project_create with its path, name, and a unique issue key prefix. If the match is ambiguous, ask which project to use. Use the returned project ID for subsequent calls.";
 
 export const reviewInstructions =
-  "When asked to review, fetch issue_context and keep the implementer's claim in place. Post findings with comment_add using kind review_feedback, even before a submission exists. If a pending submission from another session exists, use review_decide with changes when asked to request changes. Leave approval to the owner or an explicitly authorized reviewer. If no submission exists, leave findings as a comment and ask the implementer to submit.";
+  "When asked to review, fetch issue_context and keep the implementer's claim in place. Post findings with comment_add using kind review_feedback, even before a submission exists. If a pending submission from another session exists, use review_decide with changes when asked to request changes. Approve only when the owner explicitly tells you to: pass review_decide with decision approve and ownerAcknowledgement quoting the owner's instruction, which is recorded with the decision. If no submission exists, leave findings as a comment and ask the implementer to submit.";
 
 
 export const operations = {
@@ -287,7 +289,7 @@ export const operations = {
   "issue.complete": op(
     "POST",
     issuePath + "/completion",
-    { ...issueId, ...revision },
+    { ...issueId, ...revision, ownerAcknowledgement: opt(str(1000)) },
     issue,
     "reviewer",
   ),
@@ -370,6 +372,7 @@ export const operations = {
       reviewId: id,
       decision: choices("approve", "changes"),
       reason: fields.title,
+      ownerAcknowledgement: opt(str(1000)),
     },
     review,
     "review-decider",

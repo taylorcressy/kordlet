@@ -1,6 +1,6 @@
 {
   "contract": "1",
-  "hash": "ef88d947cc7db51ce216a0eff5bdf08516193703aa85147f140615790d7a34cb",
+  "hash": "dba2dd20a8ecb1e85a668cf75a532bbd91f433514fa55d8d234389f2c8833eb1",
   "operations": [
     {
       "id": "project.create",
@@ -1850,6 +1850,10 @@
             "minimum": 0,
             "maximum": 9007199254740991,
             "type": "integer"
+          },
+          "ownerAcknowledgement": {
+            "maxLength": 1000,
+            "type": "string"
           }
         }
       },
@@ -3754,6 +3758,10 @@
                 "type": "null"
               }
             ]
+          },
+          "ownerAcknowledgement": {
+            "maxLength": 1000,
+            "type": "string"
           }
         }
       },
@@ -3821,6 +3829,10 @@
           "reason": {
             "minLength": 1,
             "maxLength": 240,
+            "type": "string"
+          },
+          "ownerAcknowledgement": {
+            "maxLength": 1000,
             "type": "string"
           }
         }
@@ -3978,6 +3990,10 @@
                 "type": "null"
               }
             ]
+          },
+          "ownerAcknowledgement": {
+            "maxLength": 1000,
+            "type": "string"
           }
         }
       },
@@ -4209,6 +4225,10 @@
                       "type": "null"
                     }
                   ]
+                },
+                "ownerAcknowledgement": {
+                  "maxLength": 1000,
+                  "type": "string"
                 }
               }
             }
@@ -4665,6 +4685,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "ownerAcknowledgement": {
+                    "maxLength": 1000,
+                    "type": "string"
                   }
                 }
               },
@@ -5071,6 +5095,10 @@
                     "maxLength": 240,
                     "type": "string"
                   }
+                },
+                "ownerAcknowledgement": {
+                  "maxLength": 1000,
+                  "type": "string"
                 },
                 "developmentVerification": {
                   "additionalProperties": false,
@@ -6049,6 +6077,10 @@
                       "type": "null"
                     }
                   ]
+                },
+                "ownerAcknowledgement": {
+                  "maxLength": 1000,
+                  "type": "string"
                 }
               }
             }
@@ -6618,6 +6650,10 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "ownerAcknowledgement": {
+                      "maxLength": 1000,
+                      "type": "string"
                     }
                   }
                 }

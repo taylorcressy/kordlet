@@ -310,6 +310,9 @@ export function Detail({
             <p>
               {r.decision === "approve" ? "Approved" : "Changes requested"} ·{" "}
               {r.reason}
+              {r.ownerAcknowledgement && (
+                <> · On owner instruction: <q>{r.ownerAcknowledgement}</q></>
+              )}
             </p>
           )}
           {pending && (

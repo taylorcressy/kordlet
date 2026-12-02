@@ -2006,6 +2006,10 @@
           "minimum": 0,
           "maximum": 9007199254740991,
           "type": "integer"
+        },
+        "ownerAcknowledgement": {
+          "maxLength": 1000,
+          "type": "string"
         }
       }
     },
@@ -4130,6 +4134,10 @@
                   "type": "null"
                 }
               ]
+            },
+            "ownerAcknowledgement": {
+              "maxLength": 1000,
+              "type": "string"
             }
           }
         },
@@ -4211,6 +4219,10 @@
         "reason": {
           "minLength": 1,
           "maxLength": 240,
+          "type": "string"
+        },
+        "ownerAcknowledgement": {
+          "maxLength": 1000,
           "type": "string"
         }
       }
@@ -4372,6 +4384,10 @@
                   "type": "null"
                 }
               ]
+            },
+            "ownerAcknowledgement": {
+              "maxLength": 1000,
+              "type": "string"
             }
           }
         },
@@ -4621,6 +4637,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "ownerAcknowledgement": {
+                    "maxLength": 1000,
+                    "type": "string"
                   }
                 }
               }
@@ -5095,6 +5115,10 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "ownerAcknowledgement": {
+                      "maxLength": 1000,
+                      "type": "string"
                     }
                   }
                 },
@@ -5519,6 +5543,10 @@
                       "maxLength": 240,
                       "type": "string"
                     }
+                  },
+                  "ownerAcknowledgement": {
+                    "maxLength": 1000,
+                    "type": "string"
                   },
                   "developmentVerification": {
                     "additionalProperties": false,
@@ -6569,6 +6597,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "ownerAcknowledgement": {
+                    "maxLength": 1000,
+                    "type": "string"
                   }
                 }
               }
@@ -7152,6 +7184,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "ownerAcknowledgement": {
+                    "maxLength": 1000,
+                    "type": "string"
                   }
                 }
               }

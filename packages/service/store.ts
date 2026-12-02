@@ -192,7 +192,7 @@ export function openStore(filename: string) {
     operation: string,
     entity: string,
     projectId: string | null,
-    metadata: { fields?: string[]; reason?: string; developmentVerification?: DevelopmentVerification },
+    metadata: { fields?: string[]; reason?: string; ownerAcknowledgement?: string; developmentVerification?: DevelopmentVerification },
   ) =>
     run(
       "INSERT INTO events(project_id,data) VALUES (?,?)",
@@ -730,9 +730,9 @@ export function openStore(filename: string) {
     },
     "review.decide": (x, a) => {
       requireThat(
-        a.kind !== "agent" || x.decision === "changes",
+        a.kind !== "agent" || x.decision === "changes" || hasOwnerAcknowledgement(x),
         "permission_denied",
-        "Local peer review can request changes. Approval requires the owner or a reviewer credential.",
+        "Agents may approve only on the owner's instruction: pass ownerAcknowledgement quoting it.",
         403,
       );
       const r = read<Review>("SELECT data FROM reviews WHERE id=?", x.reviewId);
@@ -764,7 +764,7 @@ export function openStore(filename: string) {
         run("UPDATE claims SET data=NULL WHERE issue_id=?", i.id);
       }
       bump(i);
-      return decide(r, x.decision, x.reason, a.id);
+      return decide(r, x.decision, x.reason, a.id, ownerAcknowledgement(x));
     },
     "review.list": (x, a) => {
       if (x.projectId) scoped(a, x.projectId);
@@ -1027,8 +1027,9 @@ export function openStore(filename: string) {
     decision: Review["decision"],
     reason: string,
     reviewer: string,
+    acknowledgement?: string,
   ) {
-    const result = { ...r, decision, reason, reviewer };
+    const result = { ...r, decision, reason, reviewer, ...(acknowledgement ? { ownerAcknowledgement: acknowledgement } : {}) };
     run("UPDATE reviews SET data=? WHERE id=?", encode(result), r.id);
     return result;
   }
@@ -1053,11 +1054,13 @@ export function openStore(filename: string) {
     validate: (output: unknown) => void,
   ): Output<K> {
     const meta = operations[operation];
-    // Every poster is trusted (ADR 0003). Only approval stays gated: completing
-    // an issue ("reviewer") and deciding a review ("review-decider").
+    // Every poster is trusted (ADR 0003). Approval needs the owner, a reviewer, or an
+    // agent acting on a recorded owner acknowledgement (ADR 0004).
+    const acknowledged = hasOwnerAcknowledgement(input);
     requireThat(
       meta.role === "any" ||
-        (meta.role === "reviewer" && (actor.kind === "owner" || actor.kind === "reviewer")) ||
+        (meta.role === "reviewer" &&
+          (actor.kind === "owner" || actor.kind === "reviewer" || (actor.kind === "agent" && acknowledged))) ||
         (meta.role === "review-decider" &&
           (actor.kind === "owner" || actor.kind === "reviewer" ||
             (actor.kind === "agent" && (actor.peerReview === true || !!actor.projectId)))),
@@ -1151,7 +1154,8 @@ export function openStore(filename: string) {
               eventProject ??
               "workspace",
             eventProject,
-            { fields, reason, ...(operation === "dependency.verifyDevelopment"
+            { fields, reason, ...(acknowledged ? { ownerAcknowledgement: ownerAcknowledgement(input) } : {}),
+              ...(operation === "dependency.verifyDevelopment"
               ? { developmentVerification: output as DevelopmentVerification } : {}) },
           );
         if (key)
@@ -1220,4 +1224,13 @@ export function openStore(filename: string) {
         };
     },
   };
+}
+
+/** Trimmed owner instruction an agent supplies to approve on the owner's behalf (ADR 0004). */
+function ownerAcknowledgement(input: unknown): string | undefined {
+  const value = (input as { ownerAcknowledgement?: unknown } | null)?.ownerAcknowledgement;
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+function hasOwnerAcknowledgement(input: unknown): boolean {
+  return ownerAcknowledgement(input) !== undefined;
 }
