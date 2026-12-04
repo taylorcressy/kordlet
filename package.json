@@ -48,7 +48,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
-    "@scalar/openapi-parser": "0.29.25",
+    "@scalar/openapi-parser": "0.29.29",
     "@types/better-sqlite3": "9.6.0",
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",
